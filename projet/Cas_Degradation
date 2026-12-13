@@ -1,0 +1,172 @@
+import csv
+import networkx as nx
+DEPART, ARRIVEE, LIMITE = "N01", "N30", 1710   
+# reponse de la question 3 qui suppose le dedoublement de la duree d'un des plus long arcs de l'etape de validation 
+ 
+def charger_graphe(fichier="chaine_donnees.csv"):
+    G = nx.DiGraph()
+    with open(fichier, encoding="utf-8") as f:
+        for ligne in csv.DictReader(f):
+            G.add_edge(ligne["depart"], ligne["arrivee"], weight=float(ligne["duree_min"]))
+    return G
+
+def ordre_topologique(G):
+    return list(nx.topological_sort(G))
+
+def delai_pire_cas(G, ordre):
+    t = {n: 0 for n in G}
+    pred = {}
+    for u in ordre:
+        for v, a in G[u].items():
+            if t[u] + a["weight"] > t[v]:
+                t[v] = t[u] + a["weight"]
+                pred[v] = u
+    chemin = [ARRIVEE]
+    while chemin[-1] != DEPART:
+        chemin.append(pred[chemin[-1]])
+    chemin.reverse()
+    return chemin, t[ARRIVEE]
+
+# Méthode alternative - Bellman-Ford inversé
+# Bellman-Ford calcule normalement un plus COURT chemin.
+# Pour obtenir le plus LONG chemin, on inverse le signe de tous les poids :
+# le plus long chemin avec poids positifs devient le plus court chemin avec
+# poids négatifs. On vérifie ensuite si on peut améliorer |V|-1 fois, puis on
+# ré-inverse le résultat final pour retrouver la vraie durée.
+
+def bellman_ford_plus_long_chemin(G):
+    noeuds = list(G.nodes())
+    arcs_inverses = [(u, v, -a["weight"]) for u, v, a in G.edges(data=True)]
+
+    dist = {n: float("inf") for n in noeuds}
+    dist[DEPART] = 0
+    pred = {}
+
+    for _ in range(len(noeuds) - 1):           # relaxation |V|-1 fois
+        for u, v, poids in arcs_inverses:
+            if dist[u] != float("inf") and dist[u] + poids < dist[v]:
+                dist[v] = dist[u] + poids
+                pred[v] = u
+
+    chemin = [ARRIVEE]
+    while chemin[-1] != DEPART:
+        chemin.append(pred[chemin[-1]])
+    chemin.reverse()
+
+    return chemin, -dist[ARRIVEE]              # on re-inverse le signe
+
+#                                                                     verification des trois methodes 
+def partie1_verification_croisee(G):
+    print(" verification des trois methodes: belleman-Ford, d'ordre topologique et par NetworkX \n")
+
+    ordre = ordre_topologique(G)
+    chemin_q1, delai_q1 = delai_pire_cas(G, ordre)
+    print("Methode ordre topologique :")
+    print(f"  Delai : {delai_q1:.0f} min")
+
+    chemin_bf, delai_bf = bellman_ford_plus_long_chemin(G)
+    print("\nMethode Bellman-Ford inverse  :")
+    print(f"  Delai : {delai_bf:.0f} min")
+
+    delai_nx = nx.dag_longest_path_length(G)
+    print(f"\nNetworkX (reference) : {delai_nx:.0f} min")
+
+    coherent = (delai_q1 == delai_bf == delai_nx)
+    print(f"\nLes trois methodes concordent : {'OUI' if coherent else 'NON -- A VERIFIER'}")
+    print()
+    return chemin_q1, delai_q1
+
+
+#                                                             identification de  l'etape la plus longue et sa position
+
+def identifier_etape(G, chemin_initial):
+    print(" identification de l'etape la plus longue  ")
+    duree_max = max(a["weight"] for _, _, a in G.edges(data=True))
+    candidats = [(u, v) for u, v, a in G.edges(data=True) if a["weight"] == duree_max]
+    arcs_critiques = set(zip(chemin_initial, chemin_initial[1:]))
+
+    print(f"la duree maximale dans le reseau : {duree_max:.0f} min")
+    for arc in candidats:
+        position = "SUR le chemin critique" if arc in arcs_critiques else "HORS chemin critique"
+        print(f"  {arc[0]} -> {arc[1]} : {position}")
+    print()
+    return candidats
+
+
+#                                doublement, pour chaque candidat - calcul par les deux meth, l'ordre topologique ET  Bellmen-Ford et 
+
+
+def tester_doublement(fichier, arc):
+    G = charger_graphe(fichier)
+    u, v = arc
+    G[u][v]["weight"] *= 2
+      # Methode 1 : ordre topologique
+    ordre = ordre_topologique(G)
+    chemin_topo, delai_topo = delai_pire_cas(G, ordre)
+
+    # Methode 2 : Bellman-Ford (calculee en dessous, sur le meme graphe modifie)
+    chemin_bf, delai_bf = bellman_ford_plus_long_chemin(G)
+
+    return {
+        "chemin_topo": chemin_topo,
+        "delai_topo": delai_topo,
+        "chemin_bf": chemin_bf,
+        "delai_bf": delai_bf,
+        "coherent": delai_topo == delai_bf, }
+    
+
+def scenarios(fichier, candidats, delai_initial, chemin_initial):
+    print(" scenario officiel - doublement de l'etape la plus longue\n")
+    resultats = []
+    for arc in candidats:
+        r = tester_doublement(fichier, arc)
+        change = r["chemin_topo"] != chemin_initial
+        r["arc"] = arc
+        r["change"] = change
+        resultats.append(r)
+
+        u, v = arc
+        print(f" {u} -> {v} double ")
+
+        print("Methode 1 - ordre topologique :")
+        print(f"  Nouveau delai : {r['delai_topo']:.0f} min (etait {delai_initial:.0f} min)")
+
+        print("Methode 2 - Bellman-Ford :")
+        print(f"Nouveau delai : {r['delai_bf']:.0f} min")
+
+        print(f" Coherence des 2 methodes : {'OUI' if r['coherent'] else 'NON -- A VERIFIER'}")
+        print(f"Chemin critique change : {'OUI' if change else 'NON'}")
+
+        delai = r["delai_topo"]
+        statut = "RESPECTEE" if delai <= LIMITE else f"VIOLEE (depassement {delai-LIMITE:.0f} min)"
+        print(f"Limite client : {statut}\n")
+    return resultats
+      
+#  tableau de synthese
+def synthese(resultats):
+    print(" tableau de synthese \n")
+    print(f"{'Arc':<12}{'Delai topo':<12}{'Delai BF':<12}{'Coherent':<11}{'Depassement':<14}{'Chemin change'}")
+    print("-" * 75)
+    for r in resultats:
+        u, v = r["arc"]
+        depassement = max(0, r["delai_topo"] - LIMITE)
+        print(f"{u}->{v:<8}{r['delai_topo']:<12.0f}{r['delai_bf']:<12.0f}"
+              f"{'OUI' if r['coherent'] else 'NON':<11}{depassement:<14.0f}"
+              f"{'OUI' if r['change'] else 'NON'}")
+    print()
+
+#fct main 
+if __name__ == "__main__":
+    FICHIER = "chaine_donnees.csv"
+    G = charger_graphe(FICHIER)
+
+    chemin_initial, delai_initial = verification_croisee(G)
+    print(f"[Rappel] Delai initial : {delai_initial:.0f} min "
+          f"-- deja {delai_initial-LIMITE:.0f} min au-dessus de la limite\n")
+
+    candidats = identifier_etape(G, chemin_initial)
+    resultats = scenarios(FICHIER, candidats, delai_initial, chemin_initial)
+    synthese(resultats)
+
+
+
