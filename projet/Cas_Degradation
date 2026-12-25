@@ -56,7 +56,7 @@ def bellman_ford_plus_long_chemin(G):
     return chemin, -dist[ARRIVEE]              # on re-inverse le signe
 
 #                                                                     verification des trois methodes 
-def partie1_verification_croisee(G):
+def verification_croisee(G):
     print(" verification des trois methodes: belleman-Ford, d'ordre topologique et par NetworkX \n")
 
     ordre = ordre_topologique(G)
