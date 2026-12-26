@@ -154,6 +154,49 @@ def synthese(resultats):
               f"{'OUI' if r['coherent'] else 'NON':<11}{depassement:<14.0f}"
               f"{'OUI' if r['change'] else 'NON'}")
     print()
+# Piste A : 
+def carte_vulnerabilite(G):
+    """Double chacune des etapes, une a la fois, et classe leur effet."""
+    ordre = ordre_topologique(G)              # inchange : on ne modifie que des durees
+    _, delai_ref = delai_pire_cas(G, ordre)
+    impact = {}
+    for u, v in G.edges():
+        G[u][v]["weight"] *= 2                # doubler
+        _, delai = delai_pire_cas(G, ordre)
+        G[u][v]["weight"] /= 2                # restaurer
+        impact[(u, v)] = delai - delai_ref
+
+    sans_effet = sum(x == 0 for x in impact.values())
+    print(f" carte de vulnerabilite : {sans_effet} etapes sur {len(impact)} sans effet\n")
+    for u, v in sorted(impact, key=impact.get, reverse=True)[:10]:
+        print(f"  {u} -> {v} : duree {G[u][v]['weight']:.0f} min, ajout +{impact[(u, v)]:.0f} min")
+    print(f"  N14 -> N18 : ajout +{impact[('N14', 'N18')]:.0f} min\n")
+    return impact
+# Piste B : 
+def tester_facteur(fichier, arc, facteur):
+    """Comme tester_doublement, avec un facteur quelconque au lieu de 2."""
+    G = charger_graphe(fichier)               # graphe new a chaque test
+    u, v = arc
+    G[u][v]["weight"] *= facteur
+    ordre = ordre_topologique(G)
+    _, delai = delai_pire_cas(G, ordre)
+    return delai
+
+
+def seuils_tolerance(fichier, candidats, delai_initial):
+    import matplotlib.pyplot as plt
+    facteurs = [1 + i / 100 for i in range(101)]        # de x1 a x2
+    for (u, v), style in zip(candidats, ["-", "-", "--"]):
+        delais = [tester_facteur(fichier, (u, v), f) for f in facteurs]
+        seuil = next((f for f, d in zip(facteurs, delais)
+                      if d > delai_initial + 1e-6), None)
+        print(f"  {u} -> {v} : le delai augmente a partir de x{seuil}")
+        plt.plot(facteurs, delais, style, label=f"{u} -> {v}")
+    plt.xlabel("Facteur applique a la duree")
+    plt.ylabel("Delai pire-cas (min)")
+    plt.legend()
+    plt.savefig("fig_B.png", dpi=200)
+    plt.close()
 
 #fct main 
 if __name__ == "__main__":
